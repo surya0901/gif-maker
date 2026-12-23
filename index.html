@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GIF maker</title>
+    <meta name="description" content="Turn pictures into an animated GIF" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%231d6f66'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="demo/demo.css" />
+    <style>
+      :root { --accent: #1d6f66; }
+      #result { display: grid; place-items: center; min-height: 15rem; margin-top: 1rem; background: #111315; }
+      #result img { max-width: 100%; border-radius: 6px; }
+      .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem 1rem; margin: 1rem 0; }
+      .pick input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+      .pick { color: var(--on-accent); font-size: 1rem; cursor: pointer; }
+      .pick:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>GIF maker</h1>
+      <p class="lede">Choose some pictures and get an animated GIF. Files are ordered by name, the way a person would: frame2 comes before frame10.</p>
+      <div class="row">
+        <label class="primary pick">Choose pictures<input id="files" type="file" accept="image/png,image/jpeg,image/webp,image/bmp" multiple disabled /></label>
+        <span id="chosen" class="status"></span>
+      </div>
+      <div class="opts">
+        <label>Frames per second <output id="fps-out">8</output><br /><input id="fps" type="range" min="1" max="30" value="8" style="width: 100%" /></label>
+        <label>Width <output id="width-out">360</output> px<br /><input id="width" type="range" min="120" max="640" step="20" value="360" style="width: 100%" /></label>
+      </div>
+      <div class="row">
+        <button id="make" type="button" class="primary" disabled>Make GIF</button>
+        <a id="save" class="plain" download="animation.gif" hidden>Download</a>
+      </div>
+      <p id="status" class="status" role="status"></p>
+      <div id="result" class="panel"><img src="docs/orbits.gif" alt="Four dots orbiting at different speeds, a GIF made by this tool" /></div>
+      <footer>This page runs the project's own <code>gif.py</code> in your browser with Pyodide and Pillow. Your pictures never leave this device. <a href="https://github.com/surya0901/gif-maker">Source on GitHub</a></footer>
+    </main>
+    <script type="module">
+      import { startPython, reason } from './demo/python.js';
+
+      const $ = (id) => document.getElementById(id);
+      const say = (text, bad = false) => {
+        $('status').textContent = text;
+        $('status').classList.toggle('bad', bad);
+      };
+
+      let python;
+      try {
+        python = await startPython({ files: ['gif.py'], packages: ['pillow'], onStatus: say });
+      } catch (error) {
+        say(`Python could not start: ${error.message}. Check your connection and reload.`, true);
+        throw error;
+      }
+
+            const make = python.runPython(`
+      import shutil
+      from pathlib import Path
+      import gif
+
+      FRAMES = Path("frames")
+
+      def make(fps, width):
+          count = gif.from_folder(FRAMES, Path("out.gif"), fps=fps, width=width, loop=0)
+          return count
+      make
+      `);
+            let chosen = [];
+            let url = null;
+            $('files').disabled = false;
+            for (const id of ['fps', 'width']) $(id).addEventListener('input', () => ($(`${id}-out`).textContent = $(id).value));
+            $('files').addEventListener('change', () => {
+              chosen = [...$('files').files];
+              $('chosen').textContent = chosen.length ? `${chosen.length} ${chosen.length === 1 ? 'picture' : 'pictures'}` : '';
+              $('make').disabled = chosen.length === 0;
+            });
+            $('make').addEventListener('click', async () => {
+              $('make').disabled = true;
+              say('Working.');
+              await new Promise((r) => setTimeout(r, 30)); // let the message appear before Python takes over the tab
+              try {
+                python.runPython('shutil.rmtree(FRAMES, ignore_errors=True); FRAMES.mkdir()');
+                for (const file of chosen) python.FS.writeFile(`frames/${file.name.replace(/[/\\]/g, '_')}`, new Uint8Array(await file.arrayBuffer()));
+                const count = make(Number($('fps').value), Number($('width').value));
+                const bytes = python.FS.readFile('out.gif');
+                if (url) URL.revokeObjectURL(url);
+                url = URL.createObjectURL(new Blob([bytes], { type: 'image/gif' }));
+                $('result').replaceChildren(Object.assign(new Image(), { src: url, alt: 'Your GIF' }));
+                $('save').href = url;
+                $('save').hidden = false;
+                say(`${count} ${count === 1 ? 'frame' : 'frames'}, ${(bytes.length / 1024).toFixed(0)} KB.`);
+              } catch (error) {
+                say(reason(error), true);
+              }
+              $('make').disabled = false;
+            });
+    </script>
+  </body>
+</html>

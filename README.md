@@ -1,5 +1,7 @@
 # GIF maker
 
+**[Live demo](https://surya0901.github.io/gif-maker/)** Runs this repository's own Python in the browser with [Pyodide](https://pyodide.org).
+
 A small command line tool that turns a folder of images into an animated GIF, plus a generated looping animation to show what it does.
 
 ![Four dots orbiting at different speeds with fading trails](docs/orbits.gif)
